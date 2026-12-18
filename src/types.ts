@@ -16,6 +16,8 @@ export interface Customer {
 export interface Settings {
   shopName: string;
   template: string;
+  /** 마지막 백업 날짜 (YYYY-MM-DD) */
+  lastBackupAt?: string;
 }
 
 export type StatusLevel = 'overdue' | 'today' | 'soon' | 'ok';

@@ -20,6 +20,7 @@ interface Props {
   onEdit: (c: Customer) => void;
   onVisited: (c: Customer) => void;
   onContacted: (c: Customer) => void;
+  onUncontact: (c: Customer) => void;
   notify: (msg: string) => void;
 }
 
@@ -53,7 +54,8 @@ export default function CustomerList({ customers, settings, today, ...cardAction
       <div className="relative">
         <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
         <input
-          type="search"
+          type="text"
+          enterKeyHint="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="이름, 전화번호 뒷자리, 서비스 검색"

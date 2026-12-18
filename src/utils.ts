@@ -47,6 +47,8 @@ export function formatKDate(s: string): string {
 /* ---------------- 상태 계산 ---------------- */
 
 export const SOON_DAYS = 3;
+/** 연락했는데 이 기간 동안 방문이 없으면 다시 '연락할 고객'에 올림 */
+export const RECONTACT_DAYS = 7;
 
 export function getStatus(c: Customer, today: string): CustomerStatus {
   const daysSince = daysBetween(c.lastVisit, today);
@@ -59,7 +61,8 @@ export function getStatus(c: Customer, today: string): CustomerStatus {
   const contacted =
     !!c.lastContactedAt &&
     c.lastContactedAt >= contactWindowStart &&
-    c.lastContactedAt >= c.lastVisit;
+    c.lastContactedAt >= c.lastVisit &&
+    daysBetween(c.lastContactedAt, today) < RECONTACT_DAYS;
   return {
     daysSince,
     daysLeft,
@@ -109,11 +112,15 @@ export function formatPhone(s: string): string {
 
 /* ---------------- 메시지 ---------------- */
 
+const DEFAULT_TEMPLATE_TEXT =
+  '[{매장명}] {고객명}님, 지난번 {서비스} 관리 받으신 지 {일수}일이 지났습니다. 점검 예약 도와드릴까요?';
+
 export const TEMPLATE_TOKENS = ['{매장명}', '{고객명}', '{서비스}', '{일수}', '{최근방문일}'] as const;
 
 export function fillTemplate(settings: Settings, c: Customer, today: string): string {
   const days = Math.max(0, daysBetween(c.lastVisit, today));
-  return settings.template
+  const template = settings.template.trim() ? settings.template : DEFAULT_TEMPLATE_TEXT;
+  return template
     .split('{매장명}').join(settings.shopName || '')
     .split('{고객명}').join(c.name)
     .split('{서비스}').join(c.service || '')
@@ -268,4 +275,111 @@ export function sampleCustomers(): Customer[] {
     { id: newId(), name: '이하늘', phone: '01055556666', lastVisit: addDays(t, -28), cycleDays: 30, service: '네일', memo: '', createdAt: now },
     { id: newId(), name: '최도윤', phone: '01022223333', lastVisit: addDays(t, -10), cycleDays: 90, service: '정기 점검', memo: '', createdAt: now },
   ];
+}
+
+/* ---------------- 엑셀(CSV) 가져오기 ---------------- */
+
+function parseCSVRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  const t = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (quoted) {
+      if (ch === '"' && t[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && t[i + 1] === '\n') i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += ch;
+  }
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+
+/** 엑셀 날짜(2026-1-5, 2026.01.05, 2026/1/5)를 YYYY-MM-DD로 */
+function normalizeDate(s: string): string | undefined {
+  const m = s.trim().match(/^(\d{4})[-./ ]\s*(\d{1,2})[-./ ]\s*(\d{1,2})/);
+  if (!m) return undefined;
+  const v = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  return isValidDateStr(v) ? v : undefined;
+}
+
+/**
+ * 엑셀에서 '다른 이름으로 저장 → CSV UTF-8'로 저장한 고객 목록을 읽음.
+ * 첫 줄 제목에 '이름(고객명)', '연락처(전화번호)'가 있으면 되고,
+ * '최근 방문일', '관리 주기', '서비스', '메모' 칸은 있으면 함께 가져옴.
+ */
+export function customersFromCSV(text: string): Customer[] {
+  const rows = parseCSVRows(text);
+  if (rows.length < 2) return [];
+  const head = rows[0].map((h) => h.replace(/\s/g, ''));
+  const find = (...keys: string[]) => head.findIndex((h) => keys.some((k) => h.includes(k)));
+  const iName = find('고객명', '이름', '성명');
+  const iPhone = find('연락처', '전화', '휴대폰', '핸드폰');
+  const iVisit = find('최근방문', '방문일', '이용일');
+  const iCycle = find('주기');
+  const iService = find('서비스', '시술', '품목');
+  const iMemo = find('메모', '비고');
+  if (iName < 0 || iPhone < 0) return [];
+  const today = todayStr();
+  const now = new Date().toISOString();
+  const out: Customer[] = [];
+  for (const r of rows.slice(1)) {
+    const name = (r[iName] ?? '').trim();
+    const phone = onlyDigits(r[iPhone] ?? '');
+    if (!name || phone.length < 9) continue;
+    const cycle = parseInt(onlyDigits(iCycle >= 0 ? r[iCycle] ?? '' : ''), 10);
+    const visit = iVisit >= 0 ? normalizeDate(r[iVisit] ?? '') : undefined;
+    out.push({
+      id: newId(),
+      name,
+      phone,
+      lastVisit: visit && visit <= today ? visit : today,
+      cycleDays: cycle > 0 && cycle <= 3650 ? cycle : 30,
+      service: iService >= 0 ? (r[iService] ?? '').trim() : '',
+      memo: iMemo >= 0 ? (r[iMemo] ?? '').trim() : '',
+      createdAt: now,
+    });
+  }
+  return out;
+}
+
+/** 같은 전화번호는 기존 고객 정보를 새 정보로 바꾸고, 새 번호는 추가 (기존 고객은 절대 지우지 않음) */
+export function mergeByPhone(current: Customer[], incoming: Customer[]): Customer[] {
+  const result = [...current];
+  const index = new Map<string, number>();
+  result.forEach((c, i) => {
+    const key = onlyDigits(c.phone);
+    if (!index.has(key)) index.set(key, i);
+  });
+  for (const c of incoming) {
+    const key = onlyDigits(c.phone);
+    // 번호와 이름이 모두 같은 고객을 먼저 찾고, 없으면 번호만 같은 고객
+    const exact = result.findIndex((r) => onlyDigits(r.phone) === key && r.name === c.name);
+    const i = exact >= 0 ? exact : index.get(key);
+    if (i === undefined) {
+      index.set(key, result.length);
+      result.push(c);
+    } else {
+      const prev = result[i];
+      result[i] = { ...c, id: prev.id, createdAt: prev.createdAt, lastContactedAt: c.lastContactedAt ?? prev.lastContactedAt };
+    }
+  }
+  return result;
 }

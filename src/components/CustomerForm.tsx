@@ -8,12 +8,13 @@ const PRESETS = [30, 60, 90];
 interface Props {
   initial: Customer | null;
   serviceSuggestions: string[];
+  existing: Customer[];
   onSave: (c: Customer) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
 }
 
-export default function CustomerForm({ initial, serviceSuggestions, onSave, onDelete, onClose }: Props) {
+export default function CustomerForm({ initial, serviceSuggestions, existing, onSave, onDelete, onClose }: Props) {
   const isEdit = !!initial;
   const [name, setName] = useState(initial?.name ?? '');
   const [phone, setPhone] = useState(initial ? formatPhone(initial.phone) : '');
@@ -44,6 +45,8 @@ export default function CustomerForm({ initial, serviceSuggestions, onSave, onDe
     if (lastVisit > todayStr()) return setError('최근 방문일은 오늘 이후일 수 없어요.');
     if (!Number.isFinite(cycle) || cycle < 1 || cycle > 3650)
       return setError('관리 주기는 1~3650일 사이로 입력해 주세요.');
+    const dup = existing.find((c) => c.id !== initial?.id && onlyDigits(c.phone) === digits);
+    if (dup && !confirm(`같은 번호로 '${dup.name}'님이 이미 등록되어 있어요. 그래도 따로 등록할까요?`)) return;
 
     onSave({
       id: initial?.id ?? newId(),

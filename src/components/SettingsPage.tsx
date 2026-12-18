@@ -17,6 +17,8 @@ import {
   customersToCSV,
   saveFile,
   fillTemplate,
+  customersFromCSV,
+  mergeByPhone,
   normalizeImported,
   TEMPLATE_TOKENS,
 } from '../utils';
@@ -52,7 +54,7 @@ export default function SettingsPage({
       phone: '01012345678',
       lastVisit: addDays(today, -32),
       cycleDays: 30,
-      service: '정기 관리',
+      service: '젤네일',
       memo: '',
       createdAt: '',
     },
@@ -75,6 +77,7 @@ export default function SettingsPage({
   };
 
   const stamp = today.replace(/-/g, '');
+  const backupInfo = settings.lastBackupAt ? `마지막 백업: ${settings.lastBackupAt}` : '아직 백업한 적이 없어요.';
 
   const exportJSON = async () => {
     const data = {
@@ -85,7 +88,10 @@ export default function SettingsPage({
       customers,
     };
     const r = await saveFile(`단골노트_백업_${stamp}.json`, JSON.stringify(data, null, 2), 'application/json');
-    if (r !== 'cancelled') notify(`${customers.length}명 백업 파일을 저장했어요.`);
+    if (r !== 'cancelled') {
+      onSettingsChange({ ...settings, lastBackupAt: today });
+      notify(`${customers.length}명 백업 파일을 저장했어요.`);
+    }
   };
 
   const exportCSV = async () => {
@@ -102,8 +108,23 @@ export default function SettingsPage({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    const text = await file.text();
+
+    // 엑셀(CSV) 파일: 같은 번호는 새 정보로, 새 번호는 추가
+    if (/\.csv$/i.test(file.name) || !text.trim().startsWith('{') && !text.trim().startsWith('[')) {
+      const imported = customersFromCSV(text);
+      if (imported.length === 0) {
+        notify("첫 줄에 '고객명'과 '연락처' 제목이 있는 엑셀(CSV) 파일인지 확인해 주세요.");
+        return;
+      }
+      if (!confirm(`엑셀에서 ${imported.length}명을 불러올까요? 같은 번호는 새 정보로 바뀌어요.`)) return;
+      onReplaceCustomers(mergeByPhone(customers, imported));
+      notify(`${imported.length}명을 엑셀에서 불러왔어요.`);
+      return;
+    }
+
     try {
-      const data = JSON.parse(await file.text());
+      const data = JSON.parse(text);
       const imported = normalizeImported(data);
       if (imported.length === 0) {
         notify('가져올 수 있는 고객 데이터가 없어요. 파일을 확인해 주세요.');
@@ -118,15 +139,16 @@ export default function SettingsPage({
         onReplaceCustomers([...map.values()]);
       }
       if (data && typeof data === 'object' && !Array.isArray(data) && data.settings && confirm('백업 파일의 매장명·문구 설정도 불러올까요?')) {
-        const s = data.settings as Partial<Settings>;
+        const st = data.settings as Partial<Settings>;
         onSettingsChange({
-          shopName: typeof s.shopName === 'string' ? s.shopName : settings.shopName,
-          template: typeof s.template === 'string' ? s.template : settings.template,
+          ...settings,
+          shopName: typeof st.shopName === 'string' ? st.shopName : settings.shopName,
+          template: typeof st.template === 'string' ? st.template : settings.template,
         });
       }
       notify(`${imported.length}명의 고객을 가져왔어요.`);
     } catch {
-      notify('파일을 읽을 수 없어요. 단골노트 JSON 백업 파일인지 확인해 주세요.');
+      notify('파일을 읽을 수 없어요. 단골노트 백업(JSON) 또는 엑셀(CSV) 파일인지 확인해 주세요.');
     }
   };
 
@@ -218,7 +240,15 @@ export default function SettingsPage({
             <Download size={18} /> 덮어쓰기 복원
           </button>
         </div>
-        <input ref={fileRef} type="file" accept=".json,application/json,text/plain" onChange={onFile} className="hidden" />
+        <button type="button" onClick={() => pickFile('merge')} className={`${btn} mt-2 w-full`}>
+          <FileSpreadsheet size={18} /> 엑셀(CSV)로 고객 한꺼번에 등록
+        </button>
+        <p className="mt-2 text-xs leading-relaxed text-stone-500">
+          {backupInfo}
+          <br />
+          엑셀은 첫 줄에 고객명·연락처·최근 방문일·관리 주기·서비스·메모 제목을 넣고 'CSV UTF-8'로 저장해 불러오세요. (고객명·연락처만 있어도 돼요)
+        </p>
+        <input ref={fileRef} type="file" accept=".json,.csv,application/json,text/csv,text/plain" onChange={onFile} className="hidden" />
       </section>
 
       <section className={`${card} space-y-2`}>
@@ -234,7 +264,7 @@ export default function SettingsPage({
         </button>
       </section>
 
-      <p className="pb-2 text-center text-xs text-stone-400">단골노트 v1.0 · 저장된 고객 {customers.length}명</p>
+      <p className="pb-2 text-center text-xs text-stone-400">단골노트 v2 · 저장된 고객 {customers.length}명</p>
     </div>
   );
 }

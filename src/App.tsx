@@ -66,13 +66,24 @@ export default function App() {
     setCustomers((prev) => prev.map((p) => (p.id === c.id ? { ...p, lastVisit: today } : p)));
   };
 
+  const unmarkContacted = (c: Customer) => {
+    setCustomers((prev) => prev.map((p) => (p.id === c.id ? { ...p, lastContactedAt: undefined } : p)));
+  };
+
   const markContacted = (c: Customer) => {
     setCustomers((prev) => prev.map((p) => (p.id === c.id ? { ...p, lastContactedAt: today } : p)));
   };
 
   const loadSample = () => {
-    setCustomers((prev) => [...sampleCustomers(), ...prev]);
-    notify('예시 고객 4명을 추가했어요.');
+    const phones = new Set(customers.map((c) => c.phone));
+    const fresh = sampleCustomers().filter((c) => !phones.has(c.phone));
+    if (fresh.length === 0) {
+      notify('예시 고객이 이미 들어 있어요.');
+      setTab('home');
+      return;
+    }
+    setCustomers((prev) => [...fresh, ...prev]);
+    notify(`예시 고객 ${fresh.length}명을 추가했어요.`);
     setTab('home');
   };
 
@@ -90,6 +101,7 @@ export default function App() {
     onEdit: (c: Customer) => setEditing(c),
     onVisited: markVisited,
     onContacted: markContacted,
+    onUncontact: unmarkContacted,
     notify,
   };
 
@@ -104,7 +116,10 @@ export default function App() {
       <header className="pt-safe sticky top-0 z-20 border-b border-stone-200/70 bg-stone-50/90 backdrop-blur">
         <div className="flex h-14 items-center justify-between px-4">
           <div>
-            <h1 className="text-xl font-extrabold tracking-tight">{TITLES[tab]}</h1>
+            <h1 className="text-xl font-extrabold tracking-tight">
+              {TITLES[tab]}
+              <span className="ml-1 align-top text-[9px] font-normal text-stone-300">v2</span>
+            </h1>
           </div>
           <span className="text-sm text-stone-500">{settings.shopName}</span>
         </div>
@@ -119,6 +134,10 @@ export default function App() {
             today={today}
             onAdd={() => setEditing('new')}
             onLoadSample={loadSample}
+            onGoBackup={() => {
+              setTab('settings');
+              window.scrollTo({ top: 0 });
+            }}
             {...cardActions}
           />
         )}
@@ -140,10 +159,11 @@ export default function App() {
         <button
           type="button"
           onClick={() => setEditing('new')}
-          className="fixed bottom-24 right-[max(1rem,calc(50%-14rem+1rem))] z-30 flex h-14 items-center gap-1.5 rounded-full bg-teal-700 pl-4 pr-5 font-semibold text-white shadow-lg shadow-teal-900/20 active:bg-teal-800"
+          aria-label="고객 등록"
+          className="fixed bottom-[5.5rem] right-[max(1rem,calc(50%-14rem+1rem))] z-30 flex h-14 w-14 items-center justify-center rounded-full bg-teal-700 text-white shadow-lg shadow-teal-900/25 active:bg-teal-800"
           style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
         >
-          <Plus size={22} /> 고객 등록
+          <Plus size={28} strokeWidth={2.5} />
         </button>
       )}
 
@@ -174,7 +194,7 @@ export default function App() {
       </nav>
 
       {toast && (
-        <div className="animate-toast fixed bottom-28 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-xl bg-stone-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg">
+        <div className="animate-toast fixed left-4 right-4 top-[calc(env(safe-area-inset-top)+4rem)] z-50 mx-auto max-w-sm rounded-xl bg-stone-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg">
           {toast}
         </div>
       )}
@@ -183,6 +203,7 @@ export default function App() {
         <CustomerForm
           initial={editing === 'new' ? null : editing}
           serviceSuggestions={serviceSuggestions}
+          existing={customers}
           onSave={saveCustomer}
           onDelete={deleteCustomer}
           onClose={() => setEditing(null)}

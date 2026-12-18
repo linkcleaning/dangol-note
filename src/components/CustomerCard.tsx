@@ -8,6 +8,7 @@ import {
   Pencil,
   Phone,
   StickyNote,
+  Undo2,
 } from 'lucide-react';
 import type { Customer, Settings } from '../types';
 import {
@@ -28,6 +29,7 @@ interface Props {
   onEdit: (c: Customer) => void;
   onVisited: (c: Customer) => void;
   onContacted: (c: Customer) => void;
+  onUncontact: (c: Customer) => void;
   notify: (msg: string) => void;
 }
 
@@ -45,6 +47,7 @@ export default function CustomerCard({
   onEdit,
   onVisited,
   onContacted,
+  onUncontact,
   notify,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -97,9 +100,12 @@ export default function CustomerCard({
             {formatPhone(c.phone)}
             {c.service && <> · {c.service}</>}
           </p>
-          <p className="mt-1 text-xs text-stone-400">
-            최근 방문 {formatKDate(c.lastVisit)} ({s.daysSince}일 전) · 주기 {c.cycleDays}일 · 다음{' '}
-            {formatKDate(s.dueDate)}
+          <p className="mt-1 flex flex-wrap gap-x-1.5 text-xs text-stone-400">
+            <span className="whitespace-nowrap">
+              최근 방문 {formatKDate(c.lastVisit)} ({s.daysSince}일 전)
+            </span>
+            <span className="whitespace-nowrap">· 주기 {c.cycleDays}일</span>
+            <span className="whitespace-nowrap">· 다음 {formatKDate(s.dueDate)}</span>
           </p>
         </button>
         <button
@@ -123,6 +129,18 @@ export default function CustomerCard({
           <p className="select-text whitespace-pre-wrap rounded-xl bg-stone-50 p-3 text-sm leading-relaxed text-stone-700">
             {message}
           </p>
+          {s.contacted && (
+            <button
+              type="button"
+              onClick={() => {
+                onUncontact(c);
+                notify('연락 표시를 취소했어요.');
+              }}
+              className="flex h-10 w-full items-center justify-center gap-1 rounded-xl bg-teal-50 text-sm font-medium text-teal-800 active:bg-teal-100"
+            >
+              <Undo2 size={16} /> 연락 안 했어요 (연락함 표시 취소)
+            </button>
+          )}
           <div className="grid grid-cols-3 gap-2">
             <a
               href={`tel:${onlyDigits(c.phone)}`}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { BellRing, CheckCircle2, ChevronDown, Clock, Sparkles, UserPlus, Users } from 'lucide-react';
+import { BellRing, HardDriveDownload, CheckCircle2, ChevronDown, Clock, Sparkles, UserPlus, Users } from 'lucide-react';
 import type { Customer, Settings } from '../types';
-import { byUrgency, getStatus, SOON_DAYS } from '../utils';
+import { byUrgency, daysBetween, getStatus, SOON_DAYS } from '../utils';
 import CustomerCard from './CustomerCard';
 
 interface Props {
@@ -13,6 +13,8 @@ interface Props {
   onEdit: (c: Customer) => void;
   onVisited: (c: Customer) => void;
   onContacted: (c: Customer) => void;
+  onUncontact: (c: Customer) => void;
+  onGoBackup: () => void;
   notify: (msg: string) => void;
 }
 
@@ -22,6 +24,7 @@ export default function Dashboard({
   today,
   onAdd,
   onLoadSample,
+  onGoBackup,
   ...cardActions
 }: Props) {
   const [showSoon, setShowSoon] = useState(true);
@@ -70,8 +73,25 @@ export default function Dashboard({
     );
   }
 
+  const backupAge = settings.lastBackupAt ? daysBetween(settings.lastBackupAt, today) : null;
+  const needBackup = customers.length >= 3 && (backupAge === null || backupAge >= 14);
+
   return (
     <div className="space-y-5 px-4 pt-4">
+      {needBackup && (
+        <button
+          type="button"
+          onClick={onGoBackup}
+          className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-left active:bg-amber-100"
+        >
+          <HardDriveDownload size={22} className="shrink-0 text-amber-700" />
+          <span className="text-sm leading-snug text-amber-900">
+            <b>{backupAge === null ? '아직 백업한 적이 없어요.' : `마지막 백업 ${backupAge}일 전`}</b>
+            <br />
+            휴대폰을 바꾸거나 앱을 지우면 고객 정보가 사라져요. 눌러서 백업하기
+          </span>
+        </button>
+      )}
       <section className="grid grid-cols-2 gap-3">
         <div className="rounded-2xl bg-teal-700 p-4 text-white shadow-sm">
           <div className="flex items-center gap-1.5 text-sm text-teal-100">
